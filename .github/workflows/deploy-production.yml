@@ -1,0 +1,126 @@
+name: Deploy Production (blue/green)
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: >
+          Image tag to promote (must already exist in ECR, i.e. already
+          built and deployed to staging by build-and-push.yml). Format:
+          sha-<git-sha>.
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-west-2
+  IMAGE_TAG: ${{ inputs.image_tag }}
+  SERVICES: "orchestrator-agent guest-experience-agent kitchen-ops-agent pricing-promo-agent guest-care-agent logistics-agent api-gateway"
+
+jobs:
+  migrate-and-deploy-green:
+    runs-on: ubuntu-latest
+    environment: production   # 1st manual approval gate: rolling out the new (green) version
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update kubeconfig
+        run: aws eks update-kubeconfig --name savora-production --region ${{ env.AWS_REGION }}
+
+      - uses: azure/setup-helm@v4
+
+      - name: Install kubectl argo rollouts plugin
+        run: |
+          curl -sSLo kubectl-argo-rollouts https://github.com/argoproj/argo-rollouts/releases/latest/download/kubectl-argo-rollouts-linux-amd64
+          chmod +x kubectl-argo-rollouts
+          sudo mv kubectl-argo-rollouts /usr/local/bin/
+
+      - name: Run migrations
+        run: |
+          helm upgrade --install savora-migration deploy/helm/savora-migration \
+            -n savora-production --create-namespace \
+            --set image.repository=${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/savora/db-migrate \
+            --set image.tag=${{ env.IMAGE_TAG }} \
+            --set externalSecrets.secretsPrefix=savora/production \
+            --wait --timeout 5m
+          kubectl wait --for=condition=complete --timeout=300s \
+            job -n savora-production -l app.kubernetes.io/name=savora-migration
+
+      - name: Roll out the green version for every service (does not take traffic yet)
+        run: |
+          set -euo pipefail
+          for svc in $SERVICES; do
+            helm upgrade --install "$svc" deploy/helm/savora-agent \
+              -n savora-production --create-namespace \
+              -f "deploy/helm/savora-agent/values-$svc.yaml" \
+              --set image.repository=${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/savora/$svc \
+              --set image.tag=${{ env.IMAGE_TAG }} \
+              --set externalSecrets.secretsPrefix=savora/production \
+              --set rollout.blueGreen.autoPromotionEnabled=false \
+              --wait --timeout 5m
+          done
+
+      - name: Wait for prePromotionAnalysis to pass and the Rollout to pause
+        run: |
+          set -euo pipefail
+          for svc in $SERVICES; do
+            echo "waiting on $svc..."
+            kubectl argo rollouts status "$svc" -n savora-production --timeout 10m
+          done
+
+  promote:
+    needs: migrate-and-deploy-green
+    runs-on: ubuntu-latest
+    environment: production   # 2nd manual approval gate: cutting live traffic over to green
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update kubeconfig
+        run: aws eks update-kubeconfig --name savora-production --region ${{ env.AWS_REGION }}
+
+      - name: Install kubectl argo rollouts plugin
+        run: |
+          curl -sSLo kubectl-argo-rollouts https://github.com/argoproj/argo-rollouts/releases/latest/download/kubectl-argo-rollouts-linux-amd64
+          chmod +x kubectl-argo-rollouts
+          sudo mv kubectl-argo-rollouts /usr/local/bin/
+
+      - name: Promote every service (flip active service to green)
+        run: |
+          set -euo pipefail
+          for svc in $SERVICES; do
+            kubectl argo rollouts promote "$svc" -n savora-production
+          done
+
+      - name: Wait for postPromotionAnalysis
+        id: post_promotion_wait
+        run: |
+          set -euo pipefail
+          for svc in $SERVICES; do
+            kubectl argo rollouts status "$svc" -n savora-production --timeout 10m
+          done
+
+      - name: Smoke test the newly-promoted stack
+        id: smoke_test
+        run: |
+          kubectl run smoke-test --rm -i --restart=Never --image=curlimages/curl:8.9.1 -n savora-production -- \
+            curl -fsS http://api-gateway.savora-production.svc.cluster.local:8000/health
+
+      - name: Roll back on any failure above
+        if: failure()
+        run: |
+          for svc in $SERVICES; do
+            kubectl argo rollouts undo "$svc" -n savora-production || true
+          done

@@ -1,0 +1,12 @@
+image:
+  repository: ""   # <account>.dkr.ecr.<region>.amazonaws.com/savora/db-migrate
+  tag: ""
+  pullPolicy: IfNotPresent
+
+externalSecrets:
+  secretStoreName: savora-secretstore
+  secretsPrefix: ""   # "savora/staging" | "savora/production"
+
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { cpu: 500m, memory: 256Mi }

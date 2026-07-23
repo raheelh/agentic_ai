@@ -1,0 +1,43 @@
+# Queries the same Prometheus metrics savora_common.observability.metrics
+# exposes (see shared/savora_common/observability/metrics.py) against
+# whichever service ("service-name" arg) is being analyzed -- the preview
+# (green) service before promotion, the active (blue->now-green) service
+# after. A failure here auto-aborts the Rollout and Argo Rollouts routes
+# traffic back to the last stable ReplicaSet with no human action required.
+{{- if .Values.rollout.analysis.enabled }}
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ include "savora-agent.fullname" . }}-analysis
+  labels:
+    {{- include "savora-agent.labels" . | nindent 4 }}
+spec:
+  args:
+    - name: service-name
+  metrics:
+    - name: error-rate
+      interval: 30s
+      count: 5
+      successCondition: result < {{ .Values.rollout.analysis.successConditionErrorRate }}
+      failureLimit: 2
+      provider:
+        prometheus:
+          address: http://prometheus-operated.monitoring.svc.cluster.local:9090
+          query: |
+            sum(rate(savora_http_requests_total{service="{{ "{{args.service-name}}" }}",status=~"5.."}[2m]))
+            /
+            (sum(rate(savora_http_requests_total{service="{{ "{{args.service-name}}" }}"}[2m])) > 0)
+    - name: p99-latency-seconds
+      interval: 30s
+      count: 5
+      successCondition: result < {{ .Values.rollout.analysis.successConditionP99LatencySeconds }}
+      failureLimit: 2
+      provider:
+        prometheus:
+          address: http://prometheus-operated.monitoring.svc.cluster.local:9090
+          query: |
+            histogram_quantile(
+              0.99,
+              sum(rate(savora_http_request_duration_seconds_bucket{service="{{ "{{args.service-name}}" }}"}[2m])) by (le)
+            )
+{{- end }}

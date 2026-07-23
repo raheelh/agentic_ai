@@ -1,0 +1,2 @@
+# Service-specific dependencies beyond shared/ (savora-common). None
+# currently -- pricing logic is plain arithmetic, promotions live in Redis.

@@ -1,0 +1,2 @@
+# Service-specific dependencies beyond shared/ (savora-common). None
+# currently -- menu search is plain SQL, no extra client libraries needed.

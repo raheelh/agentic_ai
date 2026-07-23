@@ -1,0 +1,39 @@
+# helm upgrade --install orchestrator-agent deploy/helm/savora-agent \
+#   -f deploy/helm/savora-agent/values-orchestrator-agent.yaml \
+#   --set image.repository=$ECR_REPO --set image.tag=$IMAGE_TAG
+#
+# image.repository/image.tag are intentionally left blank here -- CI fills
+# them in per deploy (see .github/workflows/deploy-staging.yml), sourced
+# from the Terraform `ecr_repository_urls` output and the built image's git
+# SHA, respectively.
+
+nameOverride: orchestrator-agent
+fullnameOverride: orchestrator-agent
+
+replicaCount: 3
+
+resources:
+  requests: { cpu: 200m, memory: 256Mi }
+  limits: { cpu: 1, memory: 768Mi }
+
+env:
+  GUEST_EXPERIENCE_URL: http://guest-experience-agent:8000
+  KITCHEN_OPS_URL: http://kitchen-ops-agent:8000
+  PRICING_PROMO_URL: http://pricing-promo-agent:8000
+  GUEST_CARE_URL: http://guest-care-agent:8000
+  LOGISTICS_URL: http://logistics-agent:8000
+
+secretEnv:
+  - name: REDIS_URL
+    secretsManagerName: redis-url
+  - name: ANTHROPIC_API_KEY
+    secretsManagerName: anthropic-api-key
+
+autoscaling:
+  hpa:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 15
+    targetCPUUtilizationPercentage: 60
+  keda:
+    enabled: false

@@ -1,0 +1,26 @@
+# Only api-gateway sets ingress.enabled=true (see values-api-gateway.yaml) --
+# every other service is ClusterIP-only, reachable exclusively from inside
+# the cluster's Kafka/HTTP mesh.
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "savora-agent.fullname" . }}
+  labels:
+    {{- include "savora-agent.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml .Values.ingress.annotations | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "savora-agent.fullname" . }}
+                port:
+                  number: 8000
+{{- end }}

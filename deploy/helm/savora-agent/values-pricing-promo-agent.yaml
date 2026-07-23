@@ -1,0 +1,31 @@
+nameOverride: pricing-promo-agent
+fullnameOverride: pricing-promo-agent
+
+replicaCount: 2
+
+resources:
+  requests: { cpu: 100m, memory: 192Mi }
+  limits: { cpu: 500m, memory: 384Mi }
+
+env:
+  KITCHEN_OPS_URL: http://kitchen-ops-agent:8000
+  KAFKA_SECURITY_PROTOCOL: SSL
+
+secretEnv:
+  - name: REDIS_URL
+    secretsManagerName: redis-url
+  - name: KAFKA_BOOTSTRAP_SERVERS
+    secretsManagerName: kafka-bootstrap-servers
+
+# Scales on inventory.events lag -- see values-kitchen-ops-agent.yaml for why
+# kafkaBootstrapServers is left blank here (CI fills it in at deploy time).
+autoscaling:
+  hpa:
+    enabled: false
+  keda:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 10
+    consumerGroup: pricing-promo-agent
+    topic: inventory.events
+    lagThreshold: "50"

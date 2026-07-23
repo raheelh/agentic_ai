@@ -1,0 +1,92 @@
+# Defaults shared by every service; each services/*/values-<service>.yaml
+# in this directory overrides only what's actually different (image, env,
+# scaling knobs).
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ""   # set per-service; CI fills the tag
+  tag: ""
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  create: true
+  annotations: {}
+
+replicaCount: 2
+containerPort: 8000
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 192Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+savoraEnv: production
+
+# Plain (non-secret) env vars, merged into a ConfigMap.
+env: {}
+
+# Secrets pulled from AWS Secrets Manager via the External Secrets Operator
+# (see infra/terraform/modules/secrets). Each entry becomes one key in the
+# generated Kubernetes Secret / one env var via envFrom.
+secretEnv: []
+# - name: DATABASE_URL
+#   secretsManagerName: savora/production/database-url
+
+externalSecrets:
+  enabled: true
+  secretStoreName: savora-secretstore
+  refreshInterval: 1h
+  # Prefix in AWS Secrets Manager, e.g. "savora/staging" or
+  # "savora/production" (matches infra/terraform/modules/secrets' naming).
+  # Set per-environment via ArgoCD Application values or CI --set, not here.
+  secretsPrefix: ""
+
+autoscaling:
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 65
+  keda:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 20
+    kafkaBootstrapServers: ""
+    consumerGroup: ""
+    topic: ""
+    lagThreshold: "50"
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+rollout:
+  blueGreen:
+    # Production leaves this false: promotion is a deliberate, gated step
+    # (see .github/workflows/deploy-production.yml). Staging sets it true
+    # in values-*-staging overlays so merges to main flow straight through.
+    autoPromotionEnabled: false
+    scaleDownDelaySeconds: 300
+    previewReplicaCount: 1
+  analysis:
+    enabled: true
+    successConditionErrorRate: "0.02"
+    successConditionP99LatencySeconds: "2.5"
+
+ingress:
+  enabled: false
+  className: alb
+  host: ""
+  annotations: {}
+
+serviceMonitor:
+  enabled: true
+  interval: 15s
+
+networkPolicy:
+  enabled: true

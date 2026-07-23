@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "savora-common"
+version = "0.1.0"
+description = "Shared library for the Savora agentic restaurant platform: LLM client, event bus, guardrails, observability, domain models."
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "anthropic>=0.34.0",
+    "httpx>=0.27",
+    "aiokafka>=0.11",
+    "redis>=5.0",
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg>=0.29",
+    "pgvector>=0.3.0",
+    "fastapi>=0.111",
+    "uvicorn[standard]>=0.30",
+    "structlog>=24.1",
+    "opentelemetry-sdk>=1.25",
+    "opentelemetry-exporter-otlp>=1.25",
+    "opentelemetry-instrumentation-fastapi>=0.46b0",
+    "prometheus-client>=0.20",
+    "tenacity>=8.3",
+]
+
+[tool.setuptools.packages.find]
+include = ["savora_common*"]
+
+# pytest configuration lives in the repo-root pytest.ini so `pytest shared
+# services` behaves the same whether run from here or from CI.

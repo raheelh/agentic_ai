@@ -1,0 +1,47 @@
+# Optional GitOps (pull-based) deploy path, complementary to the push-based
+# `helm upgrade` steps in .github/workflows/deploy-*.yml. If you'd rather
+# ArgoCD reconcile the cluster against git instead of CI pushing changes
+# directly, apply these ApplicationSets once and let CI only build/push
+# images + bump the image tag (via a committed values overlay or Argo CD
+# Image Updater) instead of running `helm upgrade` itself.
+#
+# sync-wave "0" so migrations always land before any agent Rollout that
+# might expect the new schema.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: savora-migration
+  namespace: argocd
+spec:
+  generators:
+    - list:
+        elements:
+          - environment: staging
+            namespace: savora-staging
+            secretsPrefix: savora/staging
+          - environment: production
+            namespace: savora-production
+            secretsPrefix: savora/production
+  template:
+    metadata:
+      name: "savora-migration-{{environment}}"
+      annotations:
+        argocd.argoproj.io/sync-wave: "0"
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/your-org/savora.git
+        targetRevision: main
+        path: deploy/helm/savora-migration
+        helm:
+          parameters:
+            - name: externalSecrets.secretsPrefix
+              value: "{{secretsPrefix}}"
+            # image.repository / image.tag: supplied by Argo CD Image Updater
+            # or a CI-committed values overlay -- see deploy/argocd/README.md.
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{namespace}}"
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=true

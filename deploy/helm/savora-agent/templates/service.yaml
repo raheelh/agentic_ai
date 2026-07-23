@@ -1,0 +1,34 @@
+# The "active" (stable) service: this is the DNS name every other Savora
+# service uses (e.g. http://orchestrator-agent:8000). Argo Rollouts flips
+# its selector between the blue and green ReplicaSet on promotion -- callers
+# never see a URL change, only (briefly) a version change.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "savora-agent.fullname" . }}
+  labels:
+    {{- include "savora-agent.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "savora-agent.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: {{ .Values.containerPort }}
+---
+# The "preview" (green) service: only reachable inside the cluster, used by
+# the AnalysisTemplate and by anyone smoke-testing the new version before it
+# takes live traffic.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "savora-agent.fullname" . }}-preview
+  labels:
+    {{- include "savora-agent.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "savora-agent.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: {{ .Values.containerPort }}

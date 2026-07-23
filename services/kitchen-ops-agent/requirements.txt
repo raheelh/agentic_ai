@@ -1,0 +1,2 @@
+# Service-specific dependencies beyond shared/ (savora-common). None
+# currently -- forecasting is pure Python (see kitchen_ops_app/forecasting.py).

@@ -1,0 +1,12 @@
+apiVersion: v2
+name: savora-agent
+description: >
+  Generic chart for a single Savora agent microservice. Every service
+  (orchestrator, guest-experience, kitchen-ops, pricing-promo, guest-care,
+  logistics, api-gateway) is deployed from this one chart with a different
+  values-<service>.yaml -- the Kubernetes shape (Rollout, Service, HPA/KEDA,
+  AnalysisTemplate, ExternalSecret) is identical across all seven; only
+  image, ports, env, and scaling knobs differ.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

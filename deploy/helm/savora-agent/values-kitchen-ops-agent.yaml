@@ -1,0 +1,36 @@
+nameOverride: kitchen-ops-agent
+fullnameOverride: kitchen-ops-agent
+
+replicaCount: 2
+
+resources:
+  requests: { cpu: 150m, memory: 256Mi }
+  limits: { cpu: 750m, memory: 512Mi }
+
+env:
+  KAFKA_SECURITY_PROTOCOL: SSL
+
+secretEnv:
+  - name: DATABASE_URL
+    secretsManagerName: database-url
+  - name: REDIS_URL
+    secretsManagerName: redis-url
+  - name: KAFKA_BOOTSTRAP_SERVERS
+    secretsManagerName: kafka-bootstrap-servers
+
+# Scales on how fast orders.events piles up, not CPU -- inventory
+# decrement/forecast work is cheap per-message but bursts hard at meal
+# rushes. `kafkaBootstrapServers` is intentionally blank: CI supplies it at
+# deploy time via `--set autoscaling.keda.kafkaBootstrapServers=$MSK_BROKERS`
+# from the Terraform `msk_bootstrap_brokers_tls` output (see
+# .github/workflows/deploy-staging.yml).
+autoscaling:
+  hpa:
+    enabled: false
+  keda:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 20
+    consumerGroup: kitchen-ops-agent
+    topic: orders.events
+    lagThreshold: "100"

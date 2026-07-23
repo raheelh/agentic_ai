@@ -1,0 +1,41 @@
+nameOverride: api-gateway
+fullnameOverride: api-gateway
+
+replicaCount: 3
+
+resources:
+  requests: { cpu: 150m, memory: 192Mi }
+  limits: { cpu: 750m, memory: 384Mi }
+
+env:
+  ORCHESTRATOR_URL: http://orchestrator-agent:8000
+  KAFKA_SECURITY_PROTOCOL: SSL
+
+secretEnv:
+  - name: KAFKA_BOOTSTRAP_SERVERS
+    secretsManagerName: kafka-bootstrap-servers
+
+autoscaling:
+  hpa:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 20
+    targetCPUUtilizationPercentage: 60
+  keda:
+    enabled: false
+
+# The one internet-facing service. `host` is set per-environment via
+# ArgoCD Application values (api-staging.savora.example / api.savora.example)
+# -- see deploy/argocd/applications.
+ingress:
+  enabled: true
+  className: alb
+  host: ""
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/certificate-arn: ""
+
+networkPolicy:
+  enabled: false  # ALB reaches this Service from outside the cluster

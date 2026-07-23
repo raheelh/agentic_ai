@@ -1,0 +1,2 @@
+# Service-specific dependencies beyond shared/ (savora-common). None
+# currently -- the gateway only forwards HTTP and publishes events.

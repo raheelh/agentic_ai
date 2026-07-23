@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: savora-staging
+  labels:
+    app.kubernetes.io/part-of: savora
+    savora.dev/environment: staging
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: savora-production
+  labels:
+    app.kubernetes.io/part-of: savora
+    savora.dev/environment: production

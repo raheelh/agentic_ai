@@ -1,0 +1,90 @@
+# Argo Rollouts `Rollout` replaces a plain Deployment so that promoting a
+# new version is an explicit, analyzable step instead of a rolling update
+# that's already halfway live before anyone notices a problem. See
+# docs/RUNBOOK.md for the manual promote/abort commands and
+# analysistemplate.yaml for what gates an automatic promotion.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: {{ include "savora-agent.fullname" . }}
+  labels:
+    {{- include "savora-agent.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "savora-agent.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "savora-agent.selectorLabels" . | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "{{ .Values.containerPort }}"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: {{ include "savora-agent.fullname" . }}
+      containers:
+        - name: {{ include "savora-agent.name" . }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.containerPort }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "savora-agent.fullname" . }}
+            {{- if and .Values.externalSecrets.enabled .Values.secretEnv }}
+            - secretRef:
+                name: {{ include "savora-agent.fullname" . }}-secrets
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      securityContext:
+        fsGroup: 1000
+      volumes:
+        - name: tmp
+          emptyDir: {}
+  strategy:
+    blueGreen:
+      activeService: {{ include "savora-agent.fullname" . }}
+      previewService: {{ include "savora-agent.fullname" . }}-preview
+      autoPromotionEnabled: {{ .Values.rollout.blueGreen.autoPromotionEnabled }}
+      scaleDownDelaySeconds: {{ .Values.rollout.blueGreen.scaleDownDelaySeconds }}
+      previewReplicaCount: {{ .Values.rollout.blueGreen.previewReplicaCount }}
+      {{- if .Values.rollout.analysis.enabled }}
+      prePromotionAnalysis:
+        templates:
+          - templateName: {{ include "savora-agent.fullname" . }}-analysis
+        args:
+          - name: service-name
+            value: {{ include "savora-agent.fullname" . }}-preview
+      postPromotionAnalysis:
+        templates:
+          - templateName: {{ include "savora-agent.fullname" . }}-analysis
+        args:
+          - name: service-name
+            value: {{ include "savora-agent.fullname" . }}
+      {{- end }}

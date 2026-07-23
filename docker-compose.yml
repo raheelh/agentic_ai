@@ -1,0 +1,135 @@
+name: savora
+
+x-service-env: &service-env
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  SAVORA_LLM_MODEL: ${SAVORA_LLM_MODEL:-claude-sonnet-5}
+  SAVORA_ENV: local
+  DATABASE_URL: postgresql://savora:savora@postgres:5432/savora
+  REDIS_URL: redis://redis:6379/0
+  KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+  ORCHESTRATOR_URL: http://orchestrator-agent:8000
+  GUEST_EXPERIENCE_URL: http://guest-experience-agent:8000
+  KITCHEN_OPS_URL: http://kitchen-ops-agent:8000
+  PRICING_PROMO_URL: http://pricing-promo-agent:8000
+  GUEST_CARE_URL: http://guest-care-agent:8000
+  LOGISTICS_URL: http://logistics-agent:8000
+  SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: savora
+      POSTGRES_PASSWORD: savora
+      POSTGRES_DB: savora
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U savora -d savora"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.2.7
+    command:
+      - redpanda
+      - start
+      - --smp=1
+      - --overprovisioned
+      - --node-id=0
+      - --kafka-addr=PLAINTEXT://0.0.0.0:9092
+      - --advertise-kafka-addr=PLAINTEXT://redpanda:9092
+      - --pandaproxy-addr=0.0.0.0:8082
+      - --advertise-pandaproxy-addr=redpanda:8082
+    ports:
+      - "9092:9092"
+      - "8082:8082"
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.105.0
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./infra/otel/otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
+    ports:
+      - "4317:4317"
+
+  orchestrator-agent:
+    build: { context: ., dockerfile: services/orchestrator-agent/Dockerfile }
+    environment: *service-env
+    ports: ["8001:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+
+  guest-experience-agent:
+    build: { context: ., dockerfile: services/guest-experience-agent/Dockerfile }
+    environment: *service-env
+    ports: ["8002:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+
+  kitchen-ops-agent:
+    build: { context: ., dockerfile: services/kitchen-ops-agent/Dockerfile }
+    environment: *service-env
+    ports: ["8003:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+
+  pricing-promo-agent:
+    build: { context: ., dockerfile: services/pricing-promo-agent/Dockerfile }
+    environment: *service-env
+    ports: ["8004:8000"]
+    depends_on:
+      redis: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+
+  guest-care-agent:
+    build: { context: ., dockerfile: services/guest-care-agent/Dockerfile }
+    environment: *service-env
+    ports: ["8005:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+
+  logistics-agent:
+    build: { context: ., dockerfile: services/logistics-agent/Dockerfile }
+    environment: *service-env
+    ports: ["8006:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+
+  api-gateway:
+    build: { context: ., dockerfile: services/api-gateway/Dockerfile }
+    environment: *service-env
+    ports: ["8000:8000"]
+    depends_on:
+      - orchestrator-agent
+
+volumes:
+  pgdata:

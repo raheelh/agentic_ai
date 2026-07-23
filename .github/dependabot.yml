@@ -1,0 +1,49 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /shared
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /services/orchestrator-agent
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /services/guest-experience-agent
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /services/kitchen-ops-agent
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /services/pricing-promo-agent
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /services/guest-care-agent
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /services/logistics-agent
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /services/api-gateway
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /db
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: terraform
+    directory: /infra/terraform
+    schedule:
+      interval: weekly

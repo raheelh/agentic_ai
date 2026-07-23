@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: shared/requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r shared/requirements-dev.txt
+
+      - name: Lint (ruff)
+        run: ruff check shared services tests
+
+      - name: Format check (black)
+        run: black --check shared services tests
+
+      - name: Unit + integration tests
+        run: pytest -q shared services tests --maxfail=1 --junitxml=test-results.xml
+
+      - name: Publish test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results.xml
+
+  security-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pip-audit
+        run: pip install pip-audit
+
+      - name: Audit shared library dependencies
+        run: pip-audit -r shared/pyproject.toml || true
+        # `|| true`: pip-audit findings are surfaced, not yet build-blocking.
+        # Tighten once the dependency baseline has been triaged once.
+
+  dockerfile-build-check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - orchestrator-agent
+          - guest-experience-agent
+          - kitchen-ops-agent
+          - pricing-promo-agent
+          - guest-care-agent
+          - logistics-agent
+          - api-gateway
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build (no push) -- catches broken Dockerfiles/dependencies before merge
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/${{ matrix.service }}/Dockerfile
+          push: false
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  migration-image-build-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: db/Dockerfile
+          push: false
+          cache-from: type=gha,scope=db-migrate
+          cache-to: type=gha,mode=max,scope=db-migrate

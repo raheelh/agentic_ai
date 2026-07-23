@@ -1,0 +1,62 @@
+## Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.Python
+build/
+dist/
+*.egg
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+
+## Env / secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/*.yaml
+!secrets/*.example.yaml
+
+## Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+## Helm
+**/charts/*.tgz
+
+## Node (docs site / tooling, if any)
+node_modules/
+
+## IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+## Docker
+*.log
+
+## Local data volumes
+.data/
+.pgdata/

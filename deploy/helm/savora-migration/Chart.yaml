@@ -1,0 +1,10 @@
+apiVersion: v2
+name: savora-migration
+description: >
+  Runs Alembic migrations (db/migrations) as a Kubernetes Job ahead of the
+  agent service Rollouts. Deployed as its own ArgoCD Application with a
+  lower sync-wave than the agents (see deploy/argocd/applications) so the
+  schema is always current before any new Pod comes up expecting it.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

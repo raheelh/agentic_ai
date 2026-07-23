@@ -1,0 +1,28 @@
+# KEDA scales this service on Kafka consumer-lag rather than CPU/RPS --
+# used by the four event-driven agents (kitchen-ops, pricing-promo,
+# guest-care, logistics) whose real load signal is "how many unprocessed
+# messages are piling up," not request rate.
+{{- if .Values.autoscaling.keda.enabled }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "savora-agent.fullname" . }}
+  labels:
+    {{- include "savora-agent.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    name: {{ include "savora-agent.fullname" . }}
+  minReplicaCount: {{ .Values.autoscaling.keda.minReplicas }}
+  maxReplicaCount: {{ .Values.autoscaling.keda.maxReplicas }}
+  cooldownPeriod: 120
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: {{ .Values.autoscaling.keda.kafkaBootstrapServers | quote }}
+        consumerGroup: {{ .Values.autoscaling.keda.consumerGroup | quote }}
+        topic: {{ .Values.autoscaling.keda.topic | quote }}
+        lagThreshold: {{ .Values.autoscaling.keda.lagThreshold | quote }}
+        allowIdleConsumers: "true"
+{{- end }}

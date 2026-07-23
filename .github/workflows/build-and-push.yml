@@ -1,0 +1,131 @@
+name: Build, Push & Deploy Staging
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: cd-staging
+  cancel-in-progress: false  # never cancel a build that might already be deploying
+
+permissions:
+  id-token: write   # OIDC -> AWS
+  contents: read
+
+env:
+  AWS_REGION: us-west-2
+  IMAGE_TAG: sha-${{ github.sha }}
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - service: orchestrator-agent
+            dockerfile: services/orchestrator-agent/Dockerfile
+            ecr_repo: savora/orchestrator-agent
+          - service: guest-experience-agent
+            dockerfile: services/guest-experience-agent/Dockerfile
+            ecr_repo: savora/guest-experience-agent
+          - service: kitchen-ops-agent
+            dockerfile: services/kitchen-ops-agent/Dockerfile
+            ecr_repo: savora/kitchen-ops-agent
+          - service: pricing-promo-agent
+            dockerfile: services/pricing-promo-agent/Dockerfile
+            ecr_repo: savora/pricing-promo-agent
+          - service: guest-care-agent
+            dockerfile: services/guest-care-agent/Dockerfile
+            ecr_repo: savora/guest-care-agent
+          - service: logistics-agent
+            dockerfile: services/logistics-agent/Dockerfile
+            ecr_repo: savora/logistics-agent
+          - service: api-gateway
+            dockerfile: services/api-gateway/Dockerfile
+            ecr_repo: savora/api-gateway
+          - service: db-migrate
+            dockerfile: db/Dockerfile
+            ecr_repo: savora/db-migrate
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr-login
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: |
+            ${{ steps.ecr-login.outputs.registry }}/${{ matrix.ecr_repo }}:${{ env.IMAGE_TAG }}
+            ${{ steps.ecr-login.outputs.registry }}/${{ matrix.ecr_repo }}:latest
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: Scan image for critical/high vulnerabilities
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: ${{ steps.ecr-login.outputs.registry }}/${{ matrix.ecr_repo }}:${{ env.IMAGE_TAG }}
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+
+  deploy-staging:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update kubeconfig
+        run: aws eks update-kubeconfig --name savora-staging --region ${{ env.AWS_REGION }}
+
+      - uses: azure/setup-helm@v4
+
+      - name: Run migrations
+        run: |
+          helm upgrade --install savora-migration deploy/helm/savora-migration \
+            -n savora-staging --create-namespace \
+            --set image.repository=${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/savora/db-migrate \
+            --set image.tag=${{ env.IMAGE_TAG }} \
+            --set externalSecrets.secretsPrefix=savora/staging \
+            --wait --timeout 5m
+          kubectl wait --for=condition=complete --timeout=300s \
+            job -n savora-staging -l app.kubernetes.io/name=savora-migration
+
+      - name: Deploy each service (blue/green, auto-promotes in staging)
+        run: |
+          set -euo pipefail
+          for svc in orchestrator-agent guest-experience-agent kitchen-ops-agent \
+                     pricing-promo-agent guest-care-agent logistics-agent api-gateway; do
+            helm upgrade --install "$svc" deploy/helm/savora-agent \
+              -n savora-staging --create-namespace \
+              -f "deploy/helm/savora-agent/values-$svc.yaml" \
+              --set image.repository=${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/savora/$svc \
+              --set image.tag=${{ env.IMAGE_TAG }} \
+              --set externalSecrets.secretsPrefix=savora/staging \
+              --set rollout.blueGreen.autoPromotionEnabled=true \
+              --wait --timeout 5m
+          done
+
+      - name: Smoke test
+        run: |
+          kubectl run smoke-test --rm -i --restart=Never --image=curlimages/curl:8.9.1 -n savora-staging -- \
+            curl -fsS http://api-gateway.savora-staging.svc.cluster.local:8000/health

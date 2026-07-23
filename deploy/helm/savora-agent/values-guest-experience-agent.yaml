@@ -1,0 +1,27 @@
+nameOverride: guest-experience-agent
+fullnameOverride: guest-experience-agent
+
+replicaCount: 3
+
+resources:
+  requests: { cpu: 150m, memory: 256Mi }
+  limits: { cpu: 750m, memory: 512Mi }
+
+env:
+  PRICING_PROMO_URL: http://pricing-promo-agent:8000
+  KAFKA_SECURITY_PROTOCOL: SSL
+
+secretEnv:
+  - name: DATABASE_URL
+    secretsManagerName: database-url
+  - name: KAFKA_BOOTSTRAP_SERVERS
+    secretsManagerName: kafka-bootstrap-servers
+
+autoscaling:
+  hpa:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 15
+    targetCPUUtilizationPercentage: 60
+  keda:
+    enabled: false
