@@ -72,7 +72,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
       - name: Scan image for critical/high vulnerabilities
-        uses: aquasecurity/trivy-action@0.24.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ steps.ecr-login.outputs.registry }}/${{ matrix.ecr_repo }}:${{ env.IMAGE_TAG }}
           severity: CRITICAL,HIGH
