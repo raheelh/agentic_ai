@@ -2,7 +2,7 @@
 # before a new version of any service is rolled out (see
 # deploy/helm/savora-agent/templates/migration-job.yaml and the
 # `pre-install,pre-upgrade` Helm hook that runs it ahead of the Argo Rollout).
-FROM python:3.12-slim
+FROM python:3.14-slim
 
 WORKDIR /app
 COPY db/requirements.txt ./requirements.txt
